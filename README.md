@@ -1,74 +1,94 @@
 # stim-timeline-text
 
-Tag-aware ASCII timeline diagrams for [Stim](https://github.com/quantumlib/Stim) circuits.
+Render [Stim](https://github.com/quantumlib/Stim) circuit programs as text
+timelines, SVG timelines or SVG timeslices. The C++ renderer reads
+[Tsim](https://github.com/QuEraComputing/tsim) tags while laying out each
+operation. A tagged `S[T]` becomes a T gate, and a tagged Pauli rotation
+keeps its angle even when an ordinary `SPP` acts on the same qubits.
 
-Simulators built on Stim often express non-Clifford gates as tagged Clifford
-placeholders. `T` gate stored as `S` carrying the tag `T`, for example.
-Stim's own timeline renderer discards the tag, so those gates are drawn under
-their placeholder names. This package renders the logical gate instead.
+## Install and run
 
-## Install
-
-    pip install stim-timeline-text
-
-## Usage
+To build this checkout with Python 3.10+ and a C++20 compiler, run
+`python -m pip install .` from the repository root. A compatible prebuilt
+wheel can also be installed directly with `python -m pip install path/to/file.whl`.
 
 ```python
-from stim_timeline_text import render_timeline_text
+from pathlib import Path
+from stim_timeline_text import (
+    render_timeline_text,
+    render_timeline_svg,
+    render_timeslice_svg,
+)
 
-print(render_timeline_text("S[T] 0\nSPP[T] X1*Y2\n"))
+program = """S[T] 0
+I[R_X(-0.125)] 1
+TICK
+SPP[R_PAULI(0.25)] X0*Z1
+TICK
+M 0 1
+"""
+print(render_timeline_text(program))
+timeline = render_timeline_svg(program)
+slices = render_timeslice_svg(program, tick=range(0, 3), rows=1)
+Path("timeline.svg").write_text(str(timeline), encoding="utf-8")
+Path("timeslice.svg").write_text(str(slices), encoding="utf-8")
 ```
-cat >> README.md << 'EOF'
 
-## Supported tags
+Both SVG objects display directly in Jupyter. Pass a Stim program string
+or `str(stim_circuit)`. In a Tsim checkout that uses this renderer, call
+`circuit.diagram("timeline-svg")` or `circuit.diagram("timeslice-svg")`
+on a Tsim circuit using its usual gate syntax.
 
-Currently decodes [tsim](https://github.com/QuEraComputing/tsim)'s conventions:
+## Reading the SVGs
 
-| Stored form | Rendered |
+- Timelines run left to right. Full timelines fold repeat blocks.
+- Both SVG functions accept `tick=None` (all), an integer, or a nonempty
+  unit-step range. Tick 0 comes before the first `TICK`. Selecting a tick
+  within a repeat shows that iteration with absolute measurement indices.
+- Timeslices use `QUBIT_COORDS` or the qubit number along the horizontal
+  axis. Set `rows` to arrange the panels. When a circuit contains Tsim gates
+  and operations reuse a qubit in a tick, the renderer shows successive
+  layers as separate panels. “Tick 0 / 2” means the second layer of tick 0.
+- Blue rotation labels use multiples of π. A Pauli product has an axis on
+  each wire and **one shared signed angle**. A dagger or an inverted Pauli
+  factor reverses its sign. U₃ lists θ, φ, λ from top to bottom.
+- Purple labels mark the T family. Each logical gate and its connector
+  form one SVG group with a `data-gate` attribute.
+
+| Stim program fragment | Logical SVG content |
 |---|---|
-| `S[T]`, `S_DAG[T]` | `T`, `T_DAG` |
-| `SPP[T]`, `SPP_DAG[T]` | `TPP[X]`, `TPP_DAG[Z]` |
-| `I[R_X(theta=0.125*pi)]` | `R_X(0.125)` |
-| `I[U3(theta=..., phi=..., lambda=...)]` | `U3(0.5,0.25,-0.125)` |
-| `SPP[R_PAULI(theta=0.5*pi)]` | `R_PAULI(0.5)[X]` |
+| `S[T] 0`, `S_DAG[T] 1` | T, T† |
+| `SPP[T] X0*Z1`, `SPP_DAG[T] Y2` | TPP with X and Z subscripts, TPP† with a Y subscript |
+| `I[R_X(0.125)] 0` | R with an X subscript and 0.125π, likewise for Y and Z |
+| `I[U3(0.5,0.25,-0.125)] 1` | U₃ and the angles 0.5π, 0.25π, −0.125π |
+| `SPP[R_PAULI(0.25)] X0*Z1` | Connected X and Z rotations sharing 0.25π |
 
-A user tag attached to a gate (`S[T:mynote]`) is stripped from the label.
-
-**Tags this package doesn't recognise are ignored entirely.** Circuits with no
-tsim metadata render byte-identically to upstream Stim, verified against 500
-generated circuits plus curated cases in the test suite.
-
-### Known limitation
-
-`R_XX`, `R_YY`, and `R_ZZ` are stored by tsim under the same tag as `R_PAULI`,
-so the specific name cannot be recovered from the tag alone. They render as
-`R_PAULI(theta)[X]`. This is intentional; see
-[tsim#171](https://github.com/QuEraComputing/tsim/issues/171).
-
-## Vendored Stim sources
-
-`cpp/vendor/stim/` contains a partial copy of Stim v1.15.0 (commit
-`42e0b9e099180e8570407c33f87b4683cac00d81`). Vendoring is necessary because the
-tag is discarded inside Stim's C++ before any label is built, and that point is
-not reachable from Stim's Python API.
-
-61 files are vendored. 58 are byte-identical to upstream; 3 are modified, each
-change marked with a `TSIM MODIFICATION` comment and described in
-[`MODIFICATIONS.md`](cpp/vendor/stim/MODIFICATIONS.md).
-
-Please have a look:
-
-    cd cpp/vendor/stim && sha256sum -c ORIGINAL_SHA256SUMS.txt
-
-Stim is Apache-2.0 licensed; its licence is retained alongside the vendored
-sources.
+Both current positional tags and older keyword tags such as
+`I[R_Z(theta=0.25*pi)]` are supported. User notes such as the suffix in
+`S[T:note]` stay out of the diagram. Unrecognized tags fall back to Stim's
+ordinary gate. Tsim stores `R_XX`, `R_YY` and `R_ZZ` as `R_PAULI`, so each
+shows its two axes and angle. The original spelling cannot be recovered.
 
 ## Development
 
-    uv venv && source .venv/bin/activate
-    uv pip install -e ".[test]"
-    pytest tests/ -v
+```sh
+python -m pip install -e ".[test]"
+python -m pytest tests
+```
+
+Tests compare each renderer against Stim 1.15.0 on 500 generated untagged
+circuits. SVG tests also check tick selection, effective angles, U₃ parameter
+order, Pauli products, unique qubit IDs, and tagged panel layout.
+
+## Vendored Stim sources
+
+The package includes 66 files from Stim v1.15.0 at commit
+`42e0b9e099180e8570407c33f87b4683cac00d81`. The tag is needed before
+Stim's native drawer builds its labels. Of the vendored files, 61 match
+upstream and five contain the changes described in
+[MODIFICATIONS.md](cpp/vendor/stim/MODIFICATIONS.md). The original Apache-2.0
+licence is retained alongside the sources.
 
 ## Licence
 
-Apache-2.0. Independent project, not affiliated with QuEra Computing or Google.
+Apache-2.0. Independent project with no affiliation to QuEra Computing or Google.

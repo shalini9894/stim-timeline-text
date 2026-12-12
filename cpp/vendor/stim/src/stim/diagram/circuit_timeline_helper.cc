@@ -21,20 +21,20 @@ void CircuitTimelineHelper::do_repeat_block(const Circuit &circuit, const Circui
         body.count_ticks(),
         body.final_coord_shift(),
     };
-    cur_loop_nesting.push_back(loop_data);
-
+    // TSIM MODIFICATION: expanded iterations already have absolute record indices.
+    // Only folded loops need symbolic offsets and a lattice of future records.
     if (unroll_loops) {
-        for (size_t k = 0; k < loop_data.num_repetitions; k++) {
+        for (uint64_t k = 0; k < loop_data.num_repetitions && num_ticks_seen <= last_tick; k++) {
             do_circuit(body);
         }
     } else {
+        cur_loop_nesting.push_back(loop_data);
         start_repeat_callback(loop_data);
         do_circuit(body);
         end_repeat_callback(loop_data);
         skip_loop_iterations(loop_data, loop_data.num_repetitions - 1);
+        cur_loop_nesting.pop_back();
     }
-
-    cur_loop_nesting.pop_back();
 }
 
 void CircuitTimelineHelper::do_atomic_operation(
@@ -219,6 +219,7 @@ void CircuitTimelineHelper::do_next_operation(const Circuit &circuit, const Circ
 
 void CircuitTimelineHelper::do_circuit(const Circuit &circuit) {
     for (const auto &op : circuit.operations) {
+        if (num_ticks_seen > last_tick) break;
         do_next_operation(circuit, op);
     }
 }

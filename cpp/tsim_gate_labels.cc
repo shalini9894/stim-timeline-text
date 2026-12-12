@@ -1,6 +1,6 @@
 #include "tsim_gate_labels.h"
 
-#include <vector>
+#include <algorithm>
 
 namespace tsim_labels {
 
@@ -11,29 +11,38 @@ static std::string_view trim(std::string_view s) {
     return s.substr(b, e - b);
 }
 
-static bool is_t_tag(std::string_view tag) {
-    return tag == "T" || (tag.size() > 2 && tag.substr(0, 2) == "T:");
-}
-
-static std::optional<std::string> t_family_label(std::string_view gate) {
-    if (gate == "S") return std::string("T");
-    if (gate == "S_DAG") return std::string("T_DAG");
-    if (gate == "SPP") return std::string("TPP");
-    if (gate == "SPP_DAG") return std::string("TPP_DAG");
-    return std::nullopt;
-}
-
-static bool is_known_parametric(std::string_view name) {
-    return name == "R_X" || name == "R_Y" || name == "R_Z" ||
-           name == "U3" || name == "R_PAULI";
-}
-
-std::optional<std::string> logical_label(std::string_view tag, std::string_view stim_gate_name) {
-    if (tag.empty()) {
-        return std::nullopt;
+// Validate the decimal syntax without rounding the original angle for display.
+static bool is_angle(std::string_view value) {
+    auto skip_sign = [&]() {
+        if (value.starts_with('+') || value.starts_with('-')) value.remove_prefix(1);
+    };
+    auto digits = [&]() {
+        const auto count = std::min(value.find_first_not_of("0123456789"), value.size());
+        value.remove_prefix(count);
+        return count;
+    };
+    skip_sign();
+    size_t mantissa_digits = digits();
+    if (value.starts_with('.')) {
+        value.remove_prefix(1);
+        mantissa_digits += digits();
     }
-    if (is_t_tag(tag)) {
-        return t_family_label(stim_gate_name);
+    if (!mantissa_digits) return false;
+    if (value.starts_with('e') || value.starts_with('E')) {
+        value.remove_prefix(1);
+        skip_sign();
+        if (!digits()) return false;
+    }
+    return value.empty();
+}
+
+std::optional<GateLabel> decode_gate(std::string_view tag, std::string_view stim_gate_name) {
+    if (tag == "T" || tag.starts_with("T:")) {
+        if (stim_gate_name == "S") return GateLabel{"T"};
+        if (stim_gate_name == "S_DAG") return GateLabel{"T_DAG"};
+        if (stim_gate_name == "SPP") return GateLabel{"TPP"};
+        if (stim_gate_name == "SPP_DAG") return GateLabel{"TPP_DAG"};
+        return std::nullopt;
     }
 
     size_t open = tag.find('(');
@@ -41,43 +50,46 @@ std::optional<std::string> logical_label(std::string_view tag, std::string_view 
         return std::nullopt;
     }
     std::string_view name = tag.substr(0, open);
-    if (!is_known_parametric(name)) {
+    if (name == "R_PAULI") {
+        if (stim_gate_name != "SPP" && stim_gate_name != "SPP_DAG") return std::nullopt;
+    } else if (stim_gate_name != "I" || (name != "R_X" && name != "R_Y" && name != "R_Z" && name != "U3")) {
         return std::nullopt;
     }
-    std::string_view body = tag.substr(open + 1, tag.size() - open - 2);
-
-    std::vector<std::string_view> values;
-    size_t start = 0;
-    while (start <= body.size()) {
-        size_t comma = body.find(',', start);
-        size_t count = (comma == std::string_view::npos) ? std::string_view::npos : comma - start;
-        std::string_view part = trim(body.substr(start, count));
-        if (!part.empty()) {
-            size_t eq = part.find('=');
-            if (eq == std::string_view::npos) {
-                return std::nullopt;
-            }
-            std::string_view value = part.substr(eq + 1);
-            if (value.size() < 3 || value.substr(value.size() - 3) != "*pi") {
-                return std::nullopt;
-            }
-            values.push_back(value.substr(0, value.size() - 3));
+    GateLabel label{name};
+    label.angle_count = name == "U3" ? 3 : 1;
+    constexpr std::array<std::string_view, 3> keys{"theta", "phi", "lambda"};
+    auto body = tag.substr(open + 1, tag.size() - open - 2);
+    const bool keyword = body.find('=') != std::string_view::npos;
+    for (size_t i = 0; i < label.angle_count; i++) {
+        const auto comma = body.find(',');
+        if ((comma == std::string_view::npos) != (i + 1 == label.angle_count)) return std::nullopt;
+        auto value = trim(body.substr(0, comma));
+        if (comma != std::string_view::npos) body.remove_prefix(comma + 1);
+        size_t slot = i;
+        if (keyword) {
+            const auto eq = value.find('=');
+            if (eq == std::string_view::npos || !value.ends_with("*pi")) return std::nullopt;
+            const auto key = value.substr(0, eq);
+            slot = std::find(keys.begin(), keys.end(), key) - keys.begin();
+            if (slot >= label.angle_count || !label.angles[slot].empty()) return std::nullopt;
+            value.remove_prefix(eq + 1);
+            value.remove_suffix(3);
         }
-        if (comma == std::string_view::npos) {
-            break;
-        }
-        start = comma + 1;
+        if (!is_angle(value)) return std::nullopt;
+        label.angles[slot] = value;
     }
+    return label;
+}
 
-    if (values.empty()) {
-        return std::nullopt;
-    }
-
-    std::string out(name);
+std::optional<std::string> logical_label(std::string_view tag, std::string_view stim_gate_name) {
+    auto label = decode_gate(tag, stim_gate_name);
+    if (!label) return std::nullopt;
+    std::string out(label->name);
+    if (!label->angle_count) return out;
     out += "(";
-    for (size_t k = 0; k < values.size(); k++) {
+    for (size_t k = 0; k < label->angle_count; k++) {
         if (k > 0) out += ",";
-        out.append(values[k]);
+        out.append(label->angles[k]);
     }
     out += ")";
     return out;
