@@ -4,8 +4,8 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "stim-timeline-text"
-version = "0.1.0"
-description = "Tag-aware ASCII timeline diagrams for Stim circuits"
+version = "0.2.0"
+description = "Native tag-aware text timelines and SVG timeline and timeslice diagrams for Stim and Tsim"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"
@@ -25,7 +25,7 @@ cmake.version = ">=3.20"
 [tool.cibuildwheel]
 build = "cp310-* cp311-* cp312-* cp313-*"
 skip = "*_i686 *musllinux* pp*"
-test-command = "python -c \"import stim_timeline_text as s; assert 'T' in str(s.render_timeline_text('S[T] 0'))\""
+test-command = """python -c "import stim_timeline_text as s; assert 'T' in str(s.render_timeline_text('S[T] 0')); assert all('0.25' in str(draw('I[R_X(0.25)] 0')) for draw in (s.render_timeline_svg, s.render_timeslice_svg))" """
 
 [tool.cibuildwheel.macos]
 environment = { MACOSX_DEPLOYMENT_TARGET = "11.0" }

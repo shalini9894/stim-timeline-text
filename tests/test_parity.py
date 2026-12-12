@@ -6,7 +6,7 @@ import pytest
 
 stim = pytest.importorskip("stim")
 
-from stim_timeline_text import render_timeline_text
+from stim_timeline_text import render_timeline_svg, render_timeline_text, render_timeslice_svg
 
 GATES1 = ["H", "S", "S_DAG", "X", "Y", "Z", "SQRT_X", "SQRT_Y", "C_XYZ", "H_XY", "I"]
 GATES2 = ["CX", "CZ", "CY", "SWAP", "ISWAP", "SQRT_XX", "SQRT_ZZ", "XCZ"]
@@ -62,10 +62,17 @@ def test_curated_parity(program):
     )
 
 
-def test_random_parity():
+@pytest.mark.parametrize(
+    "renderer,kind,options",
+    [
+        (render_timeline_text, "timeline-text", {}),
+        (render_timeline_svg, "timeline-svg", {}),
+        (render_timeslice_svg, "timeslice-svg", {"rows": 1}),
+    ],
+)
+def test_random_parity(renderer, kind, options):
     rng = random.Random(171)
     for _ in range(500):
         program = random_circuit(rng)
-        assert str(render_timeline_text(program)) == str(
-            stim.Circuit(program).diagram("timeline-text")
-        ), f"mismatch for:\n{program}"
+        expected = stim.Circuit(program).diagram(kind, **options)
+        assert str(renderer(program, **options)) == str(expected), f"mismatch for:\n{program}"

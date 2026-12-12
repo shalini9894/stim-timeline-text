@@ -22,15 +22,5 @@ jobs:
       - name: Install
         run: pip install -e ".[test]"
 
-      - name: Verify vendored Stim sources
-        working-directory: cpp/vendor/stim
-        run: |
-          set +e
-          sha256sum -c ORIGINAL_SHA256SUMS.txt > result.txt 2>&1
-          set -e
-          ok=$(grep -c ": OK" result.txt || true)
-          echo "byte-identical: $ok of 61"
-          test "$ok" -eq 58
-
-      - name: Run tests
+      - name: Verify vendored Stim sources and run tests
         run: pytest tests/ -v

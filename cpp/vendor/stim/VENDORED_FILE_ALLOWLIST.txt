@@ -10,12 +10,17 @@ src/stim/diagram/ascii_diagram.cc
 src/stim/diagram/ascii_diagram.h
 src/stim/diagram/circuit_timeline_helper.cc
 src/stim/diagram/circuit_timeline_helper.h
+src/stim/diagram/coord.h
 src/stim/diagram/diagram_util.cc
 src/stim/diagram/diagram_util.h
+src/stim/diagram/gate_data_svg.cc
+src/stim/diagram/gate_data_svg.h
 src/stim/diagram/lattice_map.cc
 src/stim/diagram/lattice_map.h
 src/stim/diagram/timeline/timeline_ascii_drawer.cc
 src/stim/diagram/timeline/timeline_ascii_drawer.h
+src/stim/diagram/timeline/timeline_svg_drawer.cc
+src/stim/diagram/timeline/timeline_svg_drawer.h
 src/stim/gates/gate_data_annotations.cc
 src/stim/gates/gate_data_blocks.cc
 src/stim/gates/gate_data_collapsing.cc

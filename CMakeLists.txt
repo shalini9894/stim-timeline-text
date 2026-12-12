@@ -22,6 +22,8 @@ message(STATUS "Vendored Stim translation units: ${N_VENDOR}")
 pybind11_add_module(_native MODULE
   ${VENDOR_SOURCES}
   cpp/tsim_gate_labels.cc
+  cpp/timeslice_coords.cc
+  cpp/svg_gate_labels.cc
   cpp/render_timeline_text.cc
   cpp/python_module.cc
 )
